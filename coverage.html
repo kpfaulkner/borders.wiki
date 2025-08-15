@@ -1,0 +1,1214 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>border: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/kpfaulkner/borders/border/contour.go (100.0%)</option>
+				
+				<option value="file1">github.com/kpfaulkner/borders/border/detect.go (91.0%)</option>
+				
+				<option value="file2">github.com/kpfaulkner/borders/border/imagetools.go (80.4%)</option>
+				
+				<option value="file3">github.com/kpfaulkner/borders/common/suzuki.go (79.1%)</option>
+				
+				<option value="file4">github.com/kpfaulkner/borders/converters/geom.go (85.7%)</option>
+				
+				<option value="file5">github.com/kpfaulkner/borders/image/imagery.go (100.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">no coverage</span>
+				<span class="cov1">low coverage</span>
+				<span class="cov2">*</span>
+				<span class="cov3">*</span>
+				<span class="cov4">*</span>
+				<span class="cov5">*</span>
+				<span class="cov6">*</span>
+				<span class="cov7">*</span>
+				<span class="cov8">*</span>
+				<span class="cov9">*</span>
+				<span class="cov10">high coverage</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package border
+
+import (
+        "image"
+)
+
+const (
+        Outer = 0
+        Hole  = 1
+)
+
+// Contour represents a single contour/border extracted from an image.
+// It also tracks its parents and children.
+type Contour struct {
+
+        // Points making up the contour
+        Points []image.Point
+
+        Id int
+
+        // Outer or Hole.
+        BorderType int
+
+        // Id of parent
+        ParentId int
+
+        // ParentCollision indicates if colliding with parent. Just an optimisation for quick removal later on.
+        ParentCollision bool
+
+        // Parent links to contours parent
+        Parent *Contour
+
+        // Children links to contours children
+        Children []*Contour
+
+        // ConflictingContours is a map of contours that we KNOW we conflict with. This may be the parent or other
+        // siblings
+        ConflictingContours map[int]bool // hate to use maps here... but want uniqueness
+
+        // usable or not. Not filtering out but marking that we may not use it. (say if we're conflicting with another contour)
+        Usable bool
+}
+
+// NewContour create new contour
+func NewContour(id int) *Contour <span class="cov4" title="9">{
+        c := Contour{}
+        c.Id = id
+        c.BorderType = Hole
+        c.ConflictingContours = make(map[int]bool)
+        c.Usable = true
+        return &amp;c
+}</span>
+
+// GetAllPoints returns all points in the contour and all children.
+func (c *Contour) GetAllPoints() []image.Point <span class="cov4" title="7">{
+
+        var allPoints []image.Point
+
+        for _, p := range c.Points </span><span class="cov10" title="187">{
+                allPoints = append(allPoints, p)
+        }</span>
+
+        <span class="cov4" title="7">for _, ch := range c.Children </span><span class="cov3" title="5">{
+                points := ch.GetAllPoints()
+                allPoints = append(allPoints, points...)
+        }</span>
+
+        <span class="cov4" title="7">return allPoints</span>
+}
+
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package border
+
+import (
+        "errors"
+        "image"
+
+        "github.com/kpfaulkner/borders/common"
+)
+
+// dirDelta determines which direction we move based on the direction (0-7) index.
+// Fixed-size array so the type itself documents the 8-direction invariant and the
+// compiler can prove dirDelta[dir] is in bounds for any `dir` it can range-check.
+var dirDelta = [8]image.Point{{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}}
+
+// FindContours takes a SuzukiImage and determines the Contours that are present.
+// It returns the single parent contour which in turn has all other contours as children or further
+// generations.
+func FindContours(img *common.SuzukiImage) (*Contour, error) <span class="cov2" title="3">{
+        nbd := 1
+        lnbd := 1
+
+        // contours[id] holds the contour with that id. Contour ids are assigned
+        // sequentially starting at 1, so direct slice indexing replaces a map.
+        // Index 0 is a nil sentinel — no contour ever has id 0.
+        contours := []*Contour{nil, NewContour(1)}
+
+        height := img.Height
+        width := img.Width
+
+        for i := 0; i &lt; height; i++ </span><span class="cov5" title="61">{
+                lnbd = 1
+                for j := 0; j &lt; width; j++ </span><span class="cov10" title="1881">{
+                        fji := img.GetXY(j, i)
+                        isOuter := fji == 1 &amp;&amp; (j == 0 || img.GetXY(j-1, i) == 0)
+                        isHole := fji &gt;= 1 &amp;&amp; (j == width-1 || img.GetXY(j+1, i) == 0)
+                        if isOuter || isHole </span><span class="cov3" title="6">{
+
+                                var contourPrime *Contour
+                                contour := NewContour(1)
+                                from := image.Point{j, i}
+                                parentId := 0
+                                if isOuter </span><span class="cov2" title="3">{
+                                        nbd += 1
+                                        from = from.Sub(image.Point{1, 0})
+                                        contour.BorderType = Outer
+                                        contourPrime = contours[lnbd]
+                                        if contourPrime.BorderType == Outer </span><span class="cov0" title="0">{
+                                                parentId = contourPrime.ParentId
+                                        }</span> else<span class="cov2" title="3"> {
+                                                parentId = contourPrime.Id
+                                        }</span>
+                                } else<span class="cov2" title="3"> {
+                                        nbd += 1
+                                        if fji &gt; 1 </span><span class="cov0" title="0">{
+                                                lnbd = fji
+                                        }</span>
+                                        <span class="cov2" title="3">contourPrime = contours[lnbd]
+                                        from = from.Add(image.Point{1, 0})
+                                        contour.BorderType = Hole
+                                        if contourPrime.BorderType == Outer </span><span class="cov2" title="3">{
+                                                parentId = contourPrime.Id
+                                        }</span> else<span class="cov0" title="0"> {
+                                                parentId = contourPrime.ParentId
+                                        }</span>
+                                }
+
+                                <span class="cov3" title="6">p0 := image.Point{j, i}
+                                border, collectionIndices, err := createBorder(img, p0, from, nbd)
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return nil, err
+                                }</span>
+
+                                <span class="cov3" title="6">if len(border) == 0 </span><span class="cov0" title="0">{
+                                        border = append(border, p0)
+                                        img.Set(p0, -1*nbd)
+                                }</span>
+
+                                <span class="cov3" title="6">if parentId != 0 </span><span class="cov3" title="6">{
+                                        parent := contours[parentId]
+                                        parent.Children = append(parent.Children, contour)
+                                        contour.Parent = contours[parentId]
+                                }</span>
+                                <span class="cov3" title="6">contour.ParentId = parentId
+                                contour.Points = border
+                                contour.Id = nbd
+                                // nbd was incremented to len(contours), so append lands the new contour at index nbd.
+                                contours = append(contours, contour)
+                                addCollisionFlag(contour, parentId, contours, collectionIndices)</span>
+                        }
+                        <span class="cov10" title="1881">if fji != 0 &amp;&amp; fji != 1 </span><span class="cov7" title="188">{
+                                lnbd = fji
+                                if lnbd &lt; 0 </span><span class="cov5" title="51">{
+                                        lnbd *= -1
+                                }</span>
+                        }
+                }
+        }
+
+        <span class="cov2" title="3">finalContour := contours[1]
+
+        // image was padded... so now shift every co-ord by -1,-1
+        if img.HasPadding() </span><span class="cov1" title="1">{
+                shiftContour(finalContour)
+        }</span>
+        <span class="cov2" title="3">return finalContour, nil</span>
+}
+
+// clockwise determines direction if we have 'dir' and turn clockwise
+func clockwise(dir int) int <span class="cov4" title="16">{
+        return (dir + 1) % 8
+}</span>
+
+// counterClockwise determines direction if we have 'dir' and turn counterclockwise
+func counterClockwise(dir int) int <span class="cov8" title="808">{
+        return (dir + 7) % 8
+}</span>
+
+// move moves the current point (pixel) in the direction 'dir'.
+// Returns ok=false when the neighbour is out of bounds or background.
+func move(pixel image.Point, img *common.SuzukiImage, dir int) (image.Point, bool) <span class="cov9" title="824">{
+        newP := pixel.Add(dirDelta[dir])
+        if newP.X &lt; 0 || newP.X &gt;= img.Width || newP.Y &lt; 0 || newP.Y &gt;= img.Height </span><span class="cov0" title="0">{
+                return image.Point{}, false
+        }</span>
+        <span class="cov9" title="824">if img.Get(newP) == 0 </span><span class="cov8" title="616">{
+                return image.Point{}, false
+        }</span>
+        <span class="cov7" title="208">return newP, true</span>
+}
+
+// calcDir returns index of dirDelta that matches direction taken.
+func calcDir(from image.Point, to image.Point) (int, error) <span class="cov7" title="208">{
+        delta := to.Sub(from)
+        for i, d := range dirDelta </span><span class="cov9" title="850">{
+                if d.X == delta.X &amp;&amp; d.Y == delta.Y </span><span class="cov7" title="208">{
+                        return i, nil
+                }</span>
+        }
+
+        <span class="cov0" title="0">return 0, errors.New("unable to determine direction")</span>
+}
+
+// createBorder returns the slice of Points making up the border/contour
+// Also returns list of nbd's that are colliding with this. Can use to help create
+// tree with collision info later.
+func createBorder(img *common.SuzukiImage, p0 image.Point, p2 image.Point, nbd int) ([]image.Point, map[int]bool, error) <span class="cov3" title="6">{
+
+        // track which borders have conflicts
+        collisionIndices := make(map[int]bool)
+
+        border := []image.Point{}
+        dir, err := calcDir(p0, p2)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, nil, err
+        }</span>
+
+        <span class="cov3" title="6">moved := clockwise(dir)
+        var p1 image.Point
+        foundP1 := false
+        for moved != dir </span><span class="cov4" title="16">{
+                if newP, ok := move(p0, img, moved); ok </span><span class="cov3" title="6">{
+                        p1 = newP
+                        foundP1 = true
+                        break</span>
+                }
+                <span class="cov3" title="10">moved = clockwise(moved)</span>
+        }
+
+        <span class="cov3" title="6">if !foundP1 </span><span class="cov0" title="0">{
+                return []image.Point{}, collisionIndices, nil
+        }</span>
+        <span class="cov3" title="6">p2 = p1
+        p3 := p0
+
+        for </span><span class="cov7" title="202">{
+                dir, err = calcDir(p3, p2)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, nil, err
+                }</span>
+                <span class="cov7" title="202">moved = counterClockwise(dir)
+                var p4 image.Point
+                var done [8]bool
+                for </span><span class="cov8" title="808">{
+                        var ok bool
+                        p4, ok = move(p3, img, moved)
+                        if ok </span><span class="cov7" title="202">{
+                                break</span>
+                        }
+                        <span class="cov8" title="606">done[moved] = true
+                        moved = counterClockwise(moved)</span>
+                }
+
+                // detect if colliding with something else (ie not 0 nor 1)
+                <span class="cov7" title="202">curP3 := img.Get(p3)
+                if curP3 != 1 </span><span class="cov2" title="4">{
+                        if curP3 &lt; 0 </span><span class="cov1" title="1">{
+                                curP3 *= -1
+                        }</span>
+
+                        <span class="cov2" title="4">absNbd := nbd
+                        if absNbd &lt; 0 </span><span class="cov0" title="0">{
+                                absNbd *= -1
+                        }</span>
+                        <span class="cov2" title="4">collisionIndices[curP3] = true
+                        collisionIndices[absNbd] = true</span>
+                }
+
+                <span class="cov7" title="202">border = append(border, p3)
+                if p3.Y == img.Height-1 || done[2] </span><span class="cov5" title="54">{
+                        img.Set(p3, -1*nbd)
+                }</span> else<span class="cov6" title="148"> if img.Get(p3) == 1 </span><span class="cov6" title="145">{
+                        img.Set(p3, nbd)
+                }</span>
+
+                <span class="cov7" title="202">if p4.X == p0.X &amp;&amp; p4.Y == p0.Y &amp;&amp; p3.X == p1.X &amp;&amp; p3.Y == p1.Y </span><span class="cov3" title="6">{
+                        break</span>
+                }
+
+                <span class="cov7" title="196">p2 = p3
+                p3 = p4</span>
+        }
+
+        <span class="cov3" title="6">return border, collisionIndices, nil</span>
+}
+
+// addCollisionFlag mark contours with collisions with other contours.
+func addCollisionFlag(contour *Contour, parentId int, contours []*Contour, collisionIndices map[int]bool) <span class="cov3" title="6">{
+        for contour1 := range collisionIndices </span><span class="cov2" title="3">{
+
+                // quick indicator to say colliding with parent.
+                if contour1 == parentId </span><span class="cov1" title="1">{
+                        contour.ParentCollision = true
+                }</span>
+
+                <span class="cov2" title="3">for contour2 := range collisionIndices </span><span class="cov2" title="5">{
+                        if contour1 != contour2 </span><span class="cov1" title="2">{
+                                c1 := contours[contour1]
+                                c1.ConflictingContours[contour2] = true
+                        }</span>
+                }
+        }
+}
+
+func shiftContour(contour *Contour) <span class="cov2" title="5">{
+        for i, _ := range contour.Points </span><span class="cov7" title="172">{
+                contour.Points[i].X = contour.Points[i].X - 1
+                contour.Points[i].Y = contour.Points[i].Y - 1
+        }</span>
+
+        <span class="cov2" title="5">for _, child := range contour.Children </span><span class="cov2" title="4">{
+                shiftContour(child)
+        }</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package border
+
+import (
+        "fmt"
+        "image"
+        "image/color"
+        "image/png"
+        _ "image/png"
+        "os"
+
+        "github.com/kpfaulkner/borders/common"
+        image2 "github.com/kpfaulkner/borders/image"
+)
+
+// LoadImage loads a PNG and returns a SuzukiImage. Currently restricted to PNG but will eventually expand
+// to include other formats.
+//
+// Erode parameter forces the eroding of the image before converting to a SuzukiImage.
+// See https://en.wikipedia.org/wiki/Erosion_(morphology) for explanation
+//
+// Dilate parameter forces the dilating of the image before converting to a SuzukiImage. Likewise, see
+// https://en.wikipedia.org/wiki/Dilation_(morphology) for explanation.
+//
+// The combination of Erode and Dilate helps remove any "spikes" that may appear in the generated boundary.
+// erode and dilate will usually be 0 (none) or 1 (single pixel spikes)
+func LoadImage(filename string, erode int, dilate int) (*common.SuzukiImage, error) <span class="cov2" title="3">{
+
+        f, err := os.Open(filename)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov2" title="3">defer f.Close()
+
+        img, _, err := image.Decode(f)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        // If any pixels on the edges are populated, then we need to pad this out by 1 pixel on each side.
+        // This will be reversed later.
+        <span class="cov2" title="3">requirePadding := doesImageRequirePadding(img)
+
+        // need border to be black. Pad edges with 1 black pixel
+        si := common.NewSuzukiImage(img.Bounds().Dx(), img.Bounds().Dy(), requirePadding)
+
+        paddingOffset := 0
+        if requirePadding </span><span class="cov1" title="1">{
+                paddingOffset = 1
+        }</span>
+
+        // dumb... but convert to own image format for now.
+        <span class="cov2" title="3">for y := 0; y &lt; img.Bounds().Dy(); y++ </span><span class="cov5" title="55">{
+                for x := 0; x &lt; img.Bounds().Dx(); x++ </span><span class="cov10" title="1425">{
+                        cc := 0
+                        c := img.At(x, y)
+                        r, g, b, _ := c.RGBA()
+                        if !(r == 0 &amp;&amp; g == 0 &amp;&amp; b == 0) </span><span class="cov9" title="1182">{
+                                cc = 1
+                        }</span>
+                        <span class="cov10" title="1425">si.SetXY(x+paddingOffset, y+paddingOffset, cc)</span>
+                }
+
+        }
+
+        <span class="cov2" title="3">if erode != 0 </span><span class="cov2" title="3">{
+                si, err = image2.Erode(si, erode)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+        }
+
+        <span class="cov2" title="3">if dilate != 0 </span><span class="cov2" title="3">{
+                si, err = image2.Dilate(si, dilate)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+        }
+
+        <span class="cov2" title="3">return si, nil</span>
+}
+
+// check down each edge to see if populated, if so, it will require padding
+func doesImageRequirePadding(img image.Image) bool <span class="cov2" title="3">{
+
+        // down left/right edge
+        for y := 0; y &lt; img.Bounds().Dy(); y++ </span><span class="cov4" title="21">{
+                leftEdgeX := 0
+                c := img.At(leftEdgeX, y)
+                r, g, b, _ := c.RGBA()
+                if !(r == 0 &amp;&amp; g == 0 &amp;&amp; b == 0) </span><span class="cov1" title="1">{
+                        return true
+                }</span>
+
+                <span class="cov4" title="20">rightEdgeX := img.Bounds().Dx() - 1
+                c = img.At(rightEdgeX, y)
+                r, g, b, _ = c.RGBA()
+                if !(r == 0 &amp;&amp; g == 0 &amp;&amp; b == 0) </span><span class="cov0" title="0">{
+                        return true
+                }</span>
+        }
+
+        // across top and bottom
+        <span class="cov1" title="2">for x := 0; x &lt; img.Bounds().Dx(); x++ </span><span class="cov4" title="20">{
+                topEdgeY := 0
+                c := img.At(x, topEdgeY)
+                r, g, b, _ := c.RGBA()
+                if !(r == 0 &amp;&amp; g == 0 &amp;&amp; b == 0) </span><span class="cov0" title="0">{
+                        return true
+                }</span>
+
+                <span class="cov4" title="20">bottomEdgeY := img.Bounds().Dy() - 1
+                c = img.At(x, bottomEdgeY)
+                r, g, b, _ = c.RGBA()
+                if !(r == 0 &amp;&amp; g == 0 &amp;&amp; b == 0) </span><span class="cov0" title="0">{
+                        return true
+                }</span>
+        }
+
+        <span class="cov1" title="2">return false</span>
+}
+
+// SaveImage saves a SuzukiImage as a PNG to given filename.
+// Although currently only PNG, will make this more generic in the future.
+func SaveImage(filename string, si *common.SuzukiImage) error <span class="cov1" title="1">{
+
+        upLeft := image.Point{0, 0}
+        lowRight := image.Point{si.Width, si.Height}
+
+        img := image.NewRGBA(image.Rectangle{upLeft, lowRight})
+
+        for x := 0; x &lt; si.Width; x++ </span><span class="cov3" title="10">{
+                for y := 0; y &lt; si.Height; y++ </span><span class="cov6" title="100">{
+                        p := si.GetXY(x, y)
+                        if p == 1 </span><span class="cov4" title="21">{
+                                img.Set(x, y, color.White)
+                        }</span> else<span class="cov6" title="79"> {
+                                img.Set(x, y, color.Black)
+                        }</span>
+                }
+        }
+
+        <span class="cov1" title="1">f, err := os.Create(filename)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov1" title="1">defer f.Close()
+        return png.Encode(f, img)</span>
+}
+
+// SaveContourSliceImage saves a contour (and all child contours) as a PNG.
+// Width and height are the dimensions of the image to save.
+//
+// flipBook is a bool to indicate that when each child contour is added to the image, the image should be
+// saved to a new file with the filename suffixed with the count of contours added so far. This is useful
+// for debugging and visualising the contours as they are added.
+//
+// minContourSize indicates if minimum number of points that make up a contour. If contour contains fewer, then
+// do NOT save.
+func SaveContourSliceImage(filename string, c *Contour, width int, height int, flipBook bool, minContourSize int) (err error) <span class="cov1" title="1">{
+        upLeft := image.Point{0, 0}
+        lowRight := image.Point{width, height}
+
+        img := image.NewRGBA(image.Rectangle{upLeft, lowRight})
+
+        // naive fill
+        for x := 0; x &lt; width; x++ </span><span class="cov3" title="10">{
+                for y := 0; y &lt; height; y++ </span><span class="cov6" title="100">{
+                        img.Set(x, y, color.Black)
+                }</span>
+        }
+
+        <span class="cov1" title="1">colour := 0
+        count := 0
+
+        if err := drawContour(img, c, flipBook, minContourSize, colour, &amp;count, filename); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov1" title="1">f, err := os.Create(filename)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov1" title="1">defer func() </span><span class="cov1" title="1">{
+                err = f.Close()
+        }</span>()
+
+        <span class="cov1" title="1">return png.Encode(f, img)</span>
+}
+
+// drawContour saves a contour to the provided image and then recursively calls to save children to same image.
+func drawContour(img *image.RGBA, c *Contour, flipBook bool, minContourSize int, colour int, count *int, filename string) error <span class="cov1" title="2">{
+
+        colours := []color.RGBA{
+                {255, 0, 0, 255},
+                {255, 106, 0, 255},
+                {255, 216, 0, 255},
+                {0, 255, 0, 255},
+                {127, 255, 197, 255},
+                {72, 0, 255, 255},
+                {255, 127, 182, 255},
+        }
+
+        max := len(colours)
+        if c.BorderType == Outer </span><span class="cov1" title="1">{
+                colour = 0
+        }</span>
+
+        // draw contour itself.
+        <span class="cov1" title="2">if len(c.Points) &gt; 0 &amp;&amp; len(c.Points) &gt; minContourSize </span><span class="cov1" title="1">{
+
+                colourToUse := colours[colour]
+                for _, p := range c.Points </span><span class="cov4" title="15">{
+                        img.Set(p.X, p.Y, colourToUse)
+                }</span>
+                <span class="cov1" title="1">colour++
+                if colour &gt;= max </span><span class="cov0" title="0">{
+                        colour = 0
+                }</span>
+
+                // save new image per contour added...  crazy
+                <span class="cov1" title="1">if flipBook </span><span class="cov0" title="0">{
+                        fn := fmt.Sprintf("%s-%d.png", filename, *count)
+                        f, err := os.Create(fn)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                        <span class="cov0" title="0">encErr := png.Encode(f, img)
+                        if cErr := f.Close(); encErr == nil </span><span class="cov0" title="0">{
+                                encErr = cErr
+                        }</span>
+                        <span class="cov0" title="0">if encErr != nil </span><span class="cov0" title="0">{
+                                return encErr
+                        }</span>
+                }
+                <span class="cov1" title="1">*count = *count + 1</span>
+        }
+
+        <span class="cov1" title="2">for _, child := range c.Children </span><span class="cov1" title="1">{
+                colour++
+                if colour &gt;= max </span><span class="cov0" title="0">{
+                        colour = 0
+                }</span>
+                <span class="cov1" title="1">*count = *count + 1
+                if err := drawContour(img, child, flipBook, minContourSize, colour, count, filename); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+
+        <span class="cov1" title="2">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package common
+
+import (
+        "fmt"
+        "image"
+        "strings"
+)
+
+// SuzukiImage is the basic structure we use to define an image when trying to find contours.
+//
+// Storage is int32 per cell: each cell holds either 0/1 (background/foreground)
+// or a signed contour id assigned during border following. Contour ids are
+// bounded by the pixel count, so int32 is sufficient for any image up to ~2^31
+// pixels and halves memory vs. int on 64-bit platforms.
+type SuzukiImage struct {
+        Width   int
+        Height  int
+        data    []int32
+        dataLen int
+
+        // Indicates if a 1 pixel padding has been applied to around the image.
+        // This helps with imagery where it goes RIGHT up to the edge.
+        hasPadding bool
+}
+
+// NewSuzukiImage creates a new SuzukiImage of specific dimensions.
+func NewSuzukiImage(width int, height int, hasPadding bool) *SuzukiImage <span class="cov2" title="2">{
+        si := SuzukiImage{}
+        padding := 0
+        if hasPadding </span><span class="cov0" title="0">{
+                padding = 2
+        }</span>
+        <span class="cov2" title="2">si.Width = width + padding
+        si.Height = height + padding
+        si.data = make([]int32, si.Width*si.Height)
+        si.dataLen = si.Width * si.Height // just saves us calculating a lot
+        si.hasPadding = hasPadding
+        return &amp;si</span>
+}
+
+func NewSuzukiImageFromData(width int, height int, hasPadding bool, data []int) *SuzukiImage <span class="cov2" title="2">{
+        si := NewSuzukiImage(width, height, hasPadding)
+        if hasPadding </span><span class="cov0" title="0">{
+                // Copy each row of the unpadded source into the interior of the padded
+                // buffer, leaving the 1-pixel zero border intact.
+                for y := 0; y &lt; height; y++ </span><span class="cov0" title="0">{
+                        dst := (y+1)*si.Width + 1
+                        src := y * width
+                        for i := 0; i &lt; width; i++ </span><span class="cov0" title="0">{
+                                si.data[dst+i] = int32(data[src+i])
+                        }</span>
+                }
+        } else<span class="cov2" title="2"> {
+                for i, v := range data </span><span class="cov10" title="50">{
+                        si.data[i] = int32(v)
+                }</span>
+        }
+        <span class="cov2" title="2">return si</span>
+}
+
+// GetAllData returns a copy of the underlying data as []int.
+func (si *SuzukiImage) GetAllData() []int <span class="cov1" title="1">{
+        out := make([]int, len(si.data))
+        for i, v := range si.data </span><span class="cov8" title="25">{
+                out[i] = int(v)
+        }</span>
+        <span class="cov1" title="1">return out</span>
+}
+
+// Get returns the value of a given point
+func (si *SuzukiImage) Get(p image.Point) int <span class="cov2" title="2">{
+        return int(si.data[p.Y*si.Width+p.X])
+}</span>
+
+// GetXY returns the value of a given x/y
+func (si *SuzukiImage) GetXY(x int, y int) int <span class="cov2" title="2">{
+        return int(si.data[y*si.Width+x])
+}</span>
+
+// Set sets the value at a given point
+func (si *SuzukiImage) Set(p image.Point, val int) <span class="cov2" title="2">{
+        si.data[p.Y*si.Width+p.X] = int32(val)
+}</span>
+
+// SetXY sets the value at a given x/y
+func (si *SuzukiImage) SetXY(x int, y int, val int) <span class="cov2" title="2">{
+        si.data[y*si.Width+x] = int32(val)
+}</span>
+
+func (si *SuzukiImage) HasPadding() bool <span class="cov0" title="0">{
+        return si.hasPadding
+}</span>
+
+// DisplayAsText generates a string of a given image. This is purely used for debugging SMALL images
+func (si *SuzukiImage) DisplayAsText() []string <span class="cov1" title="1">{
+        s := []string{}
+        for y := 0; y &lt; si.Height; y++ </span><span class="cov4" title="5">{
+                ss := si.data[y*si.Width : (y*si.Width + si.Width)]
+                t := []string{}
+                for _, i := range ss </span><span class="cov8" title="25">{
+                        t = append(t, fmt.Sprintf("%d", i))
+                }</span>
+                <span class="cov4" title="5">s = append(s, strings.Join(t, " ")+"\n")</span>
+        }
+
+        <span class="cov1" title="1">return s</span>
+}
+
+// Equals checks if two SuzukiImages are equal.
+func (si *SuzukiImage) Equals(other *SuzukiImage) bool <span class="cov1" title="1">{
+        if si.Width != other.Width || si.Height != other.Height </span><span class="cov0" title="0">{
+                return false
+        }</span>
+
+        <span class="cov1" title="1">for i := 0; i &lt; si.dataLen; i++ </span><span class="cov8" title="25">{
+                if si.data[i] != other.data[i] </span><span class="cov0" title="0">{
+                        return false
+                }</span>
+        }
+        <span class="cov1" title="1">return true</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package converters
+
+import (
+        "errors"
+        "image"
+        "math"
+
+        "github.com/kpfaulkner/borders/border"
+        "github.com/peterstace/simplefeatures/geom"
+)
+
+const (
+        EarthRadius       = 6378137.0
+        toleranceInMetres = 2
+
+        degreesToRadiansRatio = math.Pi / 180.0
+        radiansToDegreesRatio = 180.0 / math.Pi
+)
+
+type PointConverter func(x float64, y float64) (float64, float64)
+
+// NewSlippyToLatLongConverter returns a function that converts slippy tile coordinates to lat/long.
+func NewSlippyToLatLongConverter(slippyXOffset float64, slippyYOffset float64, scale int) func(X float64, Y float64) (float64, float64) <span class="cov1" title="1">{
+        latLongN := math.Pow(2, float64(scale))
+        f := func(x float64, y float64) (float64, float64) </span><span class="cov1" title="1">{
+                long, lat := slippyCoordsToLongLat(slippyXOffset, slippyYOffset, x, y, latLongN)
+                return long, lat
+        }</span>
+        <span class="cov1" title="1">return f</span>
+}
+
+// LatLongToSlippy converts lat/long to slippy tile coordinates.
+func LatLongToSlippy(latDegrees float64, longDegrees float64, scale int) (float64, float64) <span class="cov1" title="1">{
+        n := math.Exp2(float64(scale))
+        x := int(math.Floor((longDegrees + 180.0) / 360.0 * n))
+        if float64(x) &gt;= n </span><span class="cov0" title="0">{
+                x = int(n - 1)
+        }</span>
+        <span class="cov1" title="1">y := int(math.Floor((1.0 - math.Log(math.Tan(latDegrees*math.Pi/180.0)+1.0/math.Cos(latDegrees*math.Pi/180.0))/math.Pi) / 2.0 * n))
+        return float64(x), float64(y)</span>
+}
+
+// ConvertContourToPolygon converts the contours (set of x/y coords) to geometries commonly used in the GIS space
+// Convert to polygons, then simplify (if required) while still in "pixel space"
+// Only then apply conversions which may be to lat/long (or any other conversions).
+// Simplifying while in "pixel space" simplifies the simplification degTolerance calculation.
+// params:
+//
+//                simplify: Simplify the resulting polygons
+//            minPoints: Minimum number of vertices for a polygon to be considered valid. If less than this, then will be discarded. 0 means no minimum
+//                degTolerance: Tolerance in pixels when simplifying. If set to 0, then will use defaults.
+//                multiPolygonOnly: If the geometry is results in a GeometryCollection, then extract out the multipolygon part and return that.
+//                pointConverters: Used to convert point co-ord systems. eg. slippy to lat/long.
+func ConvertContourToPolygon(c *border.Contour, scale int, simplify bool, minPoints int, tolerance float64, multiPolygonOnly bool, pointConverters ...PointConverter) (*geom.Geometry, error) <span class="cov2" title="3">{
+        polygons := []geom.Polygon{}
+
+        err := convertContourToPolygons(c, minPoints, &amp;polygons)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov2" title="3">mp := geom.NewMultiPolygon(polygons)
+
+        if simplify </span><span class="cov2" title="2">{
+                if tolerance == 0 </span><span class="cov2" title="2">{
+                        tolerance = generateSimplifyTolerance(scale)
+                }</span>
+                <span class="cov2" title="2">gg := mp.AsGeometry()
+                simplifiedGeom, err := gg.Simplify(tolerance, geom.NoValidate{})
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+
+                <span class="cov2" title="2">if multiPolygonOnly </span><span class="cov1" title="1">{
+                        if simplifiedGeom.Type() == geom.TypeMultiPolygon </span><span class="cov1" title="1">{
+                                mp, _ = simplifiedGeom.AsMultiPolygon()
+                                return returnConvertedGeometry(&amp;mp, pointConverters...), nil
+                        }</span>
+                        <span class="cov0" title="0">return nil, errors.New("unable to filter multipolygon from geometry collection")</span>
+                }
+
+                <span class="cov1" title="1">mp, ok := simplifiedGeom.AsMultiPolygon()
+                if ok </span><span class="cov1" title="1">{
+                        return returnConvertedGeometry(&amp;mp, pointConverters...), nil
+                }</span> else<span class="cov0" title="0"> {
+                        return nil, errors.New("unable to convert simplified geom to multipolygon")
+                }</span>
+        }
+        <span class="cov1" title="1">return returnConvertedGeometry(&amp;mp, pointConverters...), nil</span>
+}
+
+// returnConvertedGeometry converts the multipolygon with PointConverters (if supplied)
+// Can be used to help convert to lat/long or any other co-ordinate system.
+func returnConvertedGeometry(mp *geom.MultiPolygon, pointConverters ...PointConverter) *geom.Geometry <span class="cov2" title="3">{
+        finalMultiPoly := convertCoords(mp, pointConverters...)
+        g := finalMultiPoly.AsGeometry()
+        return &amp;g
+}</span>
+
+// convertCoords converts the coordinates of a multipolygon using the supplied PointConverters.
+func convertCoords(mp *geom.MultiPolygon, converters ...PointConverter) *geom.MultiPolygon <span class="cov2" title="3">{
+        mp2 := mp.TransformXY(func(xy geom.XY) geom.XY </span><span class="cov8" title="61">{
+                x := xy.X
+                y := xy.Y
+                // run through converters.
+                for _, converter := range converters </span><span class="cov0" title="0">{
+                        newX, newY := converter(x, y)
+                        x = newX
+                        y = newY
+                }</span>
+                <span class="cov8" title="61">return geom.XY{X: x, Y: y}</span>
+        })
+        <span class="cov2" title="3">return &amp;mp2</span>
+}
+
+// generateLineString generates a LineString from a slice of image.Points.
+func generateLineString(points []image.Point) *geom.LineString <span class="cov3" title="5">{
+        seq := pointsToSequence(points)
+
+        if seq.Length() &gt; 2 </span><span class="cov3" title="5">{
+                ls := geom.NewLineString(seq)
+                return &amp;ls
+        }</span>
+
+        <span class="cov0" title="0">return &amp;geom.LineString{}</span>
+}
+
+// convertContourToPolygons converts the contour to a set of polygons but does NOT convert to different co-ord systems.
+// A polygon is discarded when its outer ring has fewer than minPoints vertices. minPoints == 0 disables the filter.
+// Contours with an empty outer ring are always skipped, and empty hole rings are dropped so they don't poison the polygon.
+func convertContourToPolygons(c *border.Contour, minPoints int, polygons *[]geom.Polygon) error <span class="cov4" title="8">{
+        if c.BorderType == border.Outer &amp;&amp; len(c.Points) &gt; 0 &amp;&amp; (minPoints == 0 || len(c.Points) &gt;= minPoints) </span><span class="cov2" title="3">{
+
+                lineStrings := []geom.LineString{}
+                outerLS := generateLineString(c.Points)
+                lineStrings = append(lineStrings, *outerLS)
+
+                // holes — skip any with no points, which would otherwise be appended as an empty LineString.
+                for _, child := range c.Children </span><span class="cov2" title="3">{
+                        if !child.ParentCollision &amp;&amp; child.Usable &amp;&amp; len(child.Points) &gt; 0 </span><span class="cov2" title="2">{
+                                ls := generateLineString(child.Points)
+                                lineStrings = append(lineStrings, *ls)
+                        }</span>
+                }
+
+                <span class="cov2" title="3">poly := geom.NewPolygon(lineStrings)
+                *polygons = append(*polygons, poly)</span>
+        }
+
+        <span class="cov4" title="8">for _, child := range c.Children </span><span class="cov4" title="6">{
+                // only process child if no conflict with parent.
+                if !child.ParentCollision &amp;&amp; child.Usable </span><span class="cov3" title="5">{
+                        err := convertContourToPolygons(child, minPoints, polygons)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                }
+        }
+
+        <span class="cov4" title="8">return nil</span>
+}
+
+// pointsToSequence converts a slice of image.Points to a geom.Sequence.
+func pointsToSequence(points []image.Point) geom.Sequence <span class="cov3" title="5">{
+        s := len(points)*2 + 2
+        seq := make([]float64, s, s)
+        index := 0
+        for _, origP := range points </span><span class="cov10" title="196">{
+                x, y := float64(origP.X), float64(origP.Y)
+                seq[index] = x
+                seq[index+1] = y
+                index += 2
+        }</span>
+
+        <span class="cov3" title="5">seq[index] = seq[0]
+        seq[index+1] = seq[1]
+        return geom.NewSequence(seq, geom.DimXY)</span>
+}
+
+// slippyCoordsToLongLat converts to lat/long... and requires the slippy offset of top left corner of area.
+func slippyCoordsToLongLat(slippyXOffset float64, slippyYOffset float64, xTile float64, yTile float64, latLongN float64) (float64, float64) <span class="cov1" title="1">{
+        x := xTile + slippyXOffset
+        y := yTile + slippyYOffset
+
+        longDeg := (x/latLongN)*360.0 - 180.0
+        latRad := math.Atan(math.Sinh(math.Pi - (y/latLongN)*2*math.Pi))
+        latDeg := latRad * (180.0 / math.Pi)
+
+        return longDeg, latDeg
+}</span>
+
+// generateSimplifyTolerance will mainly be used when we want to convert to geographical co-ordinates
+// By default we will determine how many metres per pixel (for input scale/zoom) and double it.
+func generateSimplifyTolerance(scale int) float64 <span class="cov2" title="2">{
+        mtrPerPixel := metresPerPixel(scale)
+        tolerance := mtrPerPixel * toleranceInMetres
+        return tolerance
+}</span>
+
+// tileSizeInMetres is the size of a tile in metres.
+func tileSizeInMetres(scale int) float64 <span class="cov2" title="2">{
+        return 2 * math.Pi * EarthRadius / float64(uint64(1)&lt;&lt;uint64(scale))
+}</span>
+
+// metresPerPixel is number of metres for a given input pixel. This is based on the scale/zoom.
+func metresPerPixel(scale int) float64 <span class="cov2" title="2">{
+        return tileSizeInMetres(scale) / 256.0
+}</span>
+
+// filterMultiPolygonFromGeometryCollection currently unused. Will be used in upcoming version.
+func filterMultiPolygonFromGeometryCollection(col *geom.GeometryCollection) (*geom.MultiPolygon, error) <span class="cov0" title="0">{
+        var mp geom.MultiPolygon
+        var ok bool
+        for i := 0; i &lt; col.NumGeometries(); i++ </span><span class="cov0" title="0">{
+                g := col.GeometryN(i)
+                mp, ok = g.AsMultiPolygon()
+                if ok </span><span class="cov0" title="0">{
+                        return &amp;mp, nil
+                }</span>
+        }
+
+        <span class="cov0" title="0">return nil, errors.New("no multipolygon found in geometry collection")</span>
+}
+
+// NewPixelToLatLongConverter returns a function that converts pixel coordinates to lat/long.
+// topLeftPixelLat/topLeftPixelLong are the geographic coordinates of the image's top-left pixel.
+// Important to note that the converter function returned when executed will return
+// (longitude,latitude) in that order.
+// Process is:
+//
+// 1) get X,Y coordinates for the topleft pixel
+// 2) For each x,y coords passed (which will be position within image), convert to global space (add globalX/globalY)
+// 3) Convert each globally positioned pixel to lat/long using the precomputed scale-dependent constants.
+func NewPixelToLatLongConverter(topLeftPixelLat float64, topLeftPixelLong float64, scale int) func(X float64, Y float64) (float64, float64) <span class="cov2" title="3">{
+
+        // Scale-dependent constants — computed once here rather than per call.
+        // PixelXYToLatLong recomputes these every invocation; the closure below is
+        // called once per polygon vertex (often tens of thousands of times per
+        // conversion), so hoisting the math.Exp2 and three divisions matters.
+        pixelGlobeSize := 256.0 * math.Exp2(float64(scale))
+        halfPixelGlobeSize := pixelGlobeSize / 2.0
+        xPixelsToDegreesRatio := pixelGlobeSize / 360.0
+        yPixelsToRadiansRatio := pixelGlobeSize / (2.0 * math.Pi)
+
+        // global pixel position of top left corner.
+        gX, gY := LatLongToPixelXY(topLeftPixelLat, topLeftPixelLong, scale)
+        globalX := float64(gX)
+        globalY := float64(gY)
+
+        return func(x float64, y float64) (float64, float64) </span><span class="cov2" title="3">{
+                pixelX := x + globalX
+                pixelY := y + globalY
+                longitude := (pixelX - halfPixelGlobeSize) / xPixelsToDegreesRatio
+                latitude := (2*math.Atan(math.Exp((pixelY-halfPixelGlobeSize)/(-yPixelsToRadiansRatio))) - math.Pi/2.0) * radiansToDegreesRatio
+                return longitude, latitude
+        }</span>
+}
+
+func PixelXYToLatLong(pixelX int64, pixelY int64, scale int) (float64, float64) <span class="cov3" title="5">{
+
+        pixelTileSize := 256.0
+        pixelGlobeSize := pixelTileSize * math.Pow(2, float64(scale))
+        xPixelsToDegreesRatio := pixelGlobeSize / 360.0
+        yPixelsToRadiansRatio := pixelGlobeSize / (2.0 * math.Pi)
+        halfPixelGlobeSize := pixelGlobeSize / 2.0
+
+        longitude := (float64(pixelX) - halfPixelGlobeSize) / xPixelsToDegreesRatio
+        latitude := (2*math.Atan(math.Exp((float64(pixelY)-halfPixelGlobeSize)/(-yPixelsToRadiansRatio))) -
+                math.Pi/2.0) * radiansToDegreesRatio
+
+        return latitude, longitude
+}</span>
+
+func LatLongToPixelXY(latitude float64, longitude float64, scale int) (int64, int64) <span class="cov4" title="9">{
+
+        pixelTileSize := 256.0
+        pixelGlobeSize := pixelTileSize * math.Pow(2, float64(scale))
+        xPixelsToDegreesRatio := pixelGlobeSize / 360.0
+        yPixelsToRadiansRatio := pixelGlobeSize / (2.0 * math.Pi)
+        halfPixelGlobeSize := pixelGlobeSize / 2.0
+
+        x := math.Round(halfPixelGlobeSize + (longitude * xPixelsToDegreesRatio))
+        f := math.Min(math.Max(math.Sin(latitude*degreesToRadiansRatio), -0.9999), 0.9999)
+        y := math.Round(halfPixelGlobeSize + 0.5*math.Log((1+f)/(1-f))*(-yPixelsToRadiansRatio))
+        return int64(x), int64(y)
+
+}</span>
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package image
+
+import (
+        "github.com/kpfaulkner/borders/common"
+)
+
+// Erode applies morphological erosion with a square (2*radius+1)×(2*radius+1)
+// structuring element. The outermost 1-pixel border is treated as zero, so the
+// result's outermost border is always zero. Input is not modified.
+//
+// Two separable 1-D passes — O(W·H·r) work instead of O(W·H·r²).
+// https://en.wikipedia.org/wiki/Erosion_(morphology)
+func Erode(img *common.SuzukiImage, radius int) (*common.SuzukiImage, error) <span class="cov2" title="3">{
+        width, height := img.Width, img.Height
+        tmp := common.NewSuzukiImage(width, height, img.HasPadding())
+        out := common.NewSuzukiImage(width, height, img.HasPadding())
+
+        // x is bounded so the window never touches column 0 or width-1, which are
+        // treated as permanently zero — that leaves the outer band of the output
+        // eroded against the zero edge.
+        for y := 0; y &lt; height; y++ </span><span class="cov5" title="30">{
+                for x := radius + 1; x &lt; width-1-radius; x++ </span><span class="cov8" title="180">{
+                        v := 1
+                        for k := x - radius; k &lt;= x+radius; k++ </span><span class="cov10" title="534">{
+                                if img.GetXY(k, y) != 1 </span><span class="cov3" title="7">{
+                                        v = 0
+                                        break</span>
+                                }
+                        }
+                        <span class="cov8" title="180">if v == 1 </span><span class="cov8" title="173">{
+                                tmp.SetXY(x, y, 1)
+                        }</span>
+                }
+        }
+
+        <span class="cov2" title="3">for y := radius + 1; y &lt; height-1-radius; y++ </span><span class="cov5" title="18">{
+                for x := 0; x &lt; width; x++ </span><span class="cov8" title="180">{
+                        v := 1
+                        for k := y - radius; k &lt;= y+radius; k++ </span><span class="cov9" title="384">{
+                                if tmp.GetXY(x, k) != 1 </span><span class="cov7" title="79">{
+                                        v = 0
+                                        break</span>
+                                }
+                        }
+                        <span class="cov8" title="180">if v == 1 </span><span class="cov7" title="101">{
+                                out.SetXY(x, y, 1)
+                        }</span>
+                }
+        }
+
+        <span class="cov2" title="3">return out, nil</span>
+}
+
+// Dilate applies morphological dilation with a square (2*radius+1)×(2*radius+1)
+// structuring element. Out-of-bounds pixels are treated as zero. Input is not
+// modified.
+//
+// Two separable 1-D passes — O(W·H·r) work instead of O(W·H·r²).
+// https://en.wikipedia.org/wiki/Dilation_(morphology)
+func Dilate(img *common.SuzukiImage, radius int) (*common.SuzukiImage, error) <span class="cov1" title="1">{
+        width, height := img.Width, img.Height
+        tmp := common.NewSuzukiImage(width, height, img.HasPadding())
+        out := common.NewSuzukiImage(width, height, img.HasPadding())
+
+        for y := 0; y &lt; height; y++ </span><span class="cov4" title="11">{
+                for x := 0; x &lt; width; x++ </span><span class="cov7" title="121">{
+                        lo, hi := x-radius, x+radius
+                        if lo &lt; 0 </span><span class="cov4" title="11">{
+                                lo = 0
+                        }</span>
+                        <span class="cov7" title="121">if hi &gt;= width </span><span class="cov4" title="11">{
+                                hi = width - 1
+                        }</span>
+                        <span class="cov7" title="121">for k := lo; k &lt;= hi; k++ </span><span class="cov8" title="204">{
+                                if img.GetXY(k, y) == 1 </span><span class="cov7" title="88">{
+                                        tmp.SetXY(x, y, 1)
+                                        break</span>
+                                }
+                        }
+                }
+        }
+
+        <span class="cov1" title="1">for y := 0; y &lt; height; y++ </span><span class="cov4" title="11">{
+                lo, hi := y-radius, y+radius
+                if lo &lt; 0 </span><span class="cov1" title="1">{
+                        lo = 0
+                }</span>
+                <span class="cov4" title="11">if hi &gt;= height </span><span class="cov1" title="1">{
+                        hi = height - 1
+                }</span>
+                <span class="cov4" title="11">for x := 0; x &lt; width; x++ </span><span class="cov7" title="121">{
+                        for k := lo; k &lt;= hi; k++ </span><span class="cov8" title="160">{
+                                if tmp.GetXY(x, k) == 1 </span><span class="cov7" title="113">{
+                                        out.SetXY(x, y, 1)
+                                        break</span>
+                                }
+                        }
+                }
+        }
+
+        <span class="cov1" title="1">return out, nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
